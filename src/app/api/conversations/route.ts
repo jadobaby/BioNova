@@ -1,7 +1,7 @@
 import { db } from "@/db";
 import { conversations } from "@/db/schema";
 import { getUserFromRequest } from "@/lib/auth";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
@@ -44,9 +44,10 @@ export async function DELETE(request: Request) {
       return Response.json({ error: "المعرف مطلوب" }, { status: 400 });
     }
 
+    // التحقق من الملكية: لا يمكن حذف محادثات الآخرين
     await db
       .delete(conversations)
-      .where(eq(conversations.id, id));
+      .where(and(eq(conversations.id, id), eq(conversations.userId, user.userId)));
 
     return Response.json({ success: true });
   } catch (error) {

@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import { conversations } from "@/db/schema";
 import { getUserFromRequest } from "@/lib/auth";
+import { idParamSchema } from "@/lib/validation";
 import { eq, and } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
@@ -15,12 +16,16 @@ export async function GET(
       return Response.json({ error: "غير مصرح" }, { status: 401 });
     }
 
-    const { id } = await params;
+    const { id: rawId } = await params;
+    const id = idParamSchema.safeParse(rawId);
+    if (!id.success) {
+      return Response.json({ error: "معرف غير صالح" }, { status: 400 });
+    }
 
     const [conv] = await db
       .select()
       .from(conversations)
-      .where(and(eq(conversations.id, id), eq(conversations.userId, user.userId)))
+      .where(and(eq(conversations.id, id.data), eq(conversations.userId, user.userId)))
       .limit(1);
 
     if (!conv) {
@@ -44,11 +49,15 @@ export async function DELETE(
       return Response.json({ error: "غير مصرح" }, { status: 401 });
     }
 
-    const { id } = await params;
+    const { id: rawId } = await params;
+    const id = idParamSchema.safeParse(rawId);
+    if (!id.success) {
+      return Response.json({ error: "معرف غير صالح" }, { status: 400 });
+    }
 
     await db
       .delete(conversations)
-      .where(and(eq(conversations.id, id), eq(conversations.userId, user.userId)));
+      .where(and(eq(conversations.id, id.data), eq(conversations.userId, user.userId)));
 
     return Response.json({ success: true });
   } catch (error) {

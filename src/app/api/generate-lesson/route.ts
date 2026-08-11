@@ -1,6 +1,9 @@
 import { getUserFromRequest } from "@/lib/auth";
-import { retrieveFullContext, buildRAGPrompt } from "@/lib/rag-engine";
-import type { RetrievedContext } from "@/lib/rag-engine";
+import { retrieveFullContext } from "@/engines/rag";
+import { buildRAGPrompt } from "@/engines/prompt";
+import { completeChatJSON } from "@/engines/ai";
+import type { RetrievedContext } from "@/engines/types";
+import { generateLessonSchema } from "@/lib/validation";
 
 export const maxDuration = 60;
 
@@ -9,43 +12,38 @@ export async function POST(request: Request) {
     const user = getUserFromRequest(request);
     if (!user) return Response.json({ error: "غير مصرح" }, { status: 401 });
 
-    const body = await request.json();
-    const { levelCode, branchCode, lessonTitle, teacherName, institution, schoolYear, sessionNumber } = body;
-
-    if (!levelCode || !lessonTitle) {
-      return Response.json({ error: "المستوى وعنوان الدرس مطلوبان" }, { status: 400 });
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return Response.json({ error: "بيانات غير صالحة" }, { status: 400 });
     }
 
+    const parsed = generateLessonSchema.safeParse(body);
+    if (!parsed.success) {
+      return Response.json(
+        { error: parsed.error.issues[0]?.message || "بيانات غير صالحة" },
+        { status: 400 }
+      );
+    }
+
+    const { levelCode, branchCode, lessonTitle, teacherName, institution, schoolYear, sessionNumber } = parsed.data;
+
     // ===== الخطوة 1: استرجاع السياق الكامل (RAG) =====
-    const context = await retrieveFullContext(levelCode, branchCode || "", lessonTitle);
+    const context = await retrieveFullContext(levelCode, branchCode, lessonTitle);
 
-    // ===== الخطوة 2: بناء المذكرة =====
-    const apiKey = process.env.OPENAI_API_KEY;
-    let aiContent = null;
+    // ===== الخطوة 2: بناء المذكرة عبر محرك الذكاء الاصطناعي =====
+    let aiContent: Record<string, unknown> | null = null;
 
-    if (apiKey && context.curriculum) {
+    if (context.curriculum) {
       try {
         const ragPrompt = buildRAGPrompt(context, teacherName || "", institution || "");
-        const response = await fetch("https://api.openai.com/v1/chat/completions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({
-            model: "gpt-4o-mini",
-            messages: [
-              { role: "system", content: "أنت نظام BioNova الخبير لإنشاء المذكرات التعليمية. أجب دائمًا بصيغة JSON صالحة." },
-              { role: "user", content: ragPrompt },
-            ],
-            temperature: 0.7,
-            max_tokens: 4000,
-            response_format: { type: "json_object" },
-          }),
+        aiContent = await completeChatJSON({
+          system:
+            "أنت نظام BioNova الخبير لإنشاء المذكرات التعليمية. أجب دائمًا بصيغة JSON صالحة.",
+          user: ragPrompt,
+          maxTokens: 4000,
         });
-
-        if (response.ok) {
-          const data = await response.json();
-          const content = data.choices?.[0]?.message?.content;
-          if (content) aiContent = JSON.parse(content);
-        }
       } catch (e) {
         console.error("AI generation error:", e);
       }
@@ -59,7 +57,14 @@ export async function POST(request: Request) {
       sessionNumber: sessionNumber || 1,
     });
 
-    return Response.json({ lessonPlan, context: { chunksCount: context.chunks.length, filesCount: context.relatedFiles.length, sources: context.sources } });
+    return Response.json({
+      lessonPlan,
+      context: {
+        chunksCount: context.chunks.length,
+        filesCount: context.relatedFiles.length,
+        sources: context.sources,
+      },
+    });
   } catch (error) {
     console.error("Generate lesson error:", error);
     return Response.json({ error: "حدث خطأ" }, { status: 500 });

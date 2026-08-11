@@ -1,12 +1,13 @@
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { signToken } from "@/lib/auth";
+import { registerSchema } from "@/lib/validation";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 
 export async function POST(request: Request) {
   try {
-    let body;
+    let body: unknown;
     try {
       body = await request.json();
     } catch {
@@ -15,22 +16,16 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    
-    const { name, email, password, level, wilaya } = body;
 
-    if (!name || !email || !password) {
+    const parsed = registerSchema.safeParse(body);
+    if (!parsed.success) {
       return Response.json(
-        { error: "جميع الحقول مطلوبة" },
+        { error: parsed.error.issues[0]?.message || "جميع الحقول مطلوبة" },
         { status: 400 }
       );
     }
 
-    if (password.length < 6) {
-      return Response.json(
-        { error: "كلمة المرور يجب أن تكون 6 أحرف على الأقل" },
-        { status: 400 }
-      );
-    }
+    const { name, email, password, level, wilaya } = parsed.data;
 
     const existing = await db
       .select()

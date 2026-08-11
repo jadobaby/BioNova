@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { getUserFromRequest } from "@/lib/auth";
+import { updateProfileSchema } from "@/lib/validation";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 
@@ -45,8 +46,22 @@ export async function PUT(request: Request) {
       return Response.json({ error: "غير مصرح" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { name, level, wilaya, currentPassword, newPassword } = body;
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return Response.json({ error: "بيانات غير صالحة" }, { status: 400 });
+    }
+
+    const parsed = updateProfileSchema.safeParse(body);
+    if (!parsed.success) {
+      return Response.json(
+        { error: parsed.error.issues[0]?.message || "لا توجد حقول للتحديث" },
+        { status: 400 }
+      );
+    }
+
+    const { name, level, wilaya, currentPassword, newPassword } = parsed.data;
 
     const updates: Partial<{
       name: string;

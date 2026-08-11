@@ -1,8 +1,10 @@
 import { db } from "@/db";
 import { libraryFiles } from "@/db/schema";
 import { getUserFromRequest } from "@/lib/auth";
+import { uploadFileSchema } from "@/lib/validation";
+import { indexUploadedFile } from "@/engines/rag";
 import { eq, desc, and, or, ilike } from "drizzle-orm";
-import { indexUploadedFile } from "@/lib/rag-engine";
+import { extractPdfText } from "@/lib/pdf-extract";
 
 export const dynamic = "force-dynamic";
 
@@ -65,21 +67,26 @@ export async function POST(request: Request) {
     const user = getUserFromRequest(request);
     if (!user) return Response.json({ error: "غير مصرح" }, { status: 401 });
 
-    const body = await request.json();
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return Response.json({ error: "بيانات غير صالحة" }, { status: 400 });
+    }
+
+    const parsed = uploadFileSchema.safeParse(body);
+    if (!parsed.success) {
+      return Response.json(
+        { error: parsed.error.issues[0]?.message || "البيانات ناقصة" },
+        { status: 400 }
+      );
+    }
+
     const {
       title, description, category, levelCode, branchCode,
       domainName, unitName, lessonTitle, fileType, fileName,
       fileSize, fileData, tags, isPublic
-    } = body;
-
-    if (!title || !category || !fileType || !fileName || !fileData) {
-      return Response.json({ error: "البيانات ناقصة" }, { status: 400 });
-    }
-
-    // التحقق من حجم الملف (max 10MB base64)
-    if (fileData.length > 14_000_000) {
-      return Response.json({ error: "حجم الملف كبير جدًا (الحد الأقصى 10 ميغابايت)" }, { status: 400 });
-    }
+    } = parsed.data;
 
     const [file] = await db
       .insert(libraryFiles)
@@ -109,20 +116,24 @@ export async function POST(request: Request) {
       });
 
     // فهرسة المحتوى النصي للبحث (RAG)
+    let indexed = false;
     try {
-      // استخراج النص من base64 (للملفات النصية)
       const base64Data = fileData.split(",")[1] || fileData;
       let textContent = "";
 
-      if (fileType === "doc" || fileType === "pdf") {
-        // للملفات المعقدة: نستخدم العنوان والوصف كمحتوى أولي
+      if (fileType === "pdf") {
+        // قراءة فعلية لمحتوى ملف PDF عبر pdf-parse
+        textContent = await extractPdfText(base64Data);
+      } else if (fileType === "doc" || fileType === "pptx") {
+        // الملفات المعقدة: العنوان والوصف كمحتوى أولي
         textContent = `${title}\n${description || ""}\n${lessonTitle || ""}`;
       } else {
         // محاولة فك base64 كنص
         try {
-          textContent = Buffer.from(base64Data, "base64").toString("utf-8");
-          // التحقق أنه نص صالح
-          if (textContent.includes("\ufffd") || textContent.length < 10) {
+          const decoded = Buffer.from(base64Data, "base64").toString("utf-8");
+          if (!decoded.includes("\ufffd") && decoded.length >= 10) {
+            textContent = decoded;
+          } else {
             textContent = `${title}\n${description || ""}`;
           }
         } catch {
@@ -136,12 +147,13 @@ export async function POST(request: Request) {
           category, levelCode || null,
           branchCode || null, lessonTitle || null
         );
+        indexed = true;
       }
     } catch (indexError) {
       console.error("Indexing error (non-blocking):", indexError);
     }
 
-    return Response.json({ file, indexed: true });
+    return Response.json({ file, indexed });
   } catch (error) {
     console.error("Upload file error:", error);
     return Response.json({ error: "حدث خطأ أثناء الرفع" }, { status: 500 });

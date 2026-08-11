@@ -2,6 +2,8 @@ import { getUserFromRequest } from "@/lib/auth";
 import { db } from "@/db";
 import { conversations } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { completeChat } from "@/engines/ai";
+import { chatSchema } from "@/lib/validation";
 
 export const maxDuration = 60;
 
@@ -43,17 +45,28 @@ export async function POST(request: Request) {
       return Response.json({ error: "غير مصرح" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { message, conversationId } = body;
-
-    if (!message) {
-      return Response.json({ error: "الرسالة مطلوبة" }, { status: 400 });
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return Response.json({ error: "بيانات غير صالحة" }, { status: 400 });
     }
+
+    const parsed = chatSchema.safeParse(body);
+    if (!parsed.success) {
+      return Response.json(
+        { error: parsed.error.issues[0]?.message || "الرسالة مطلوبة" },
+        { status: 400 }
+      );
+    }
+
+    const { message, conversationId } = parsed.data;
 
     let messages: Message[] = [];
     let convId = conversationId;
+    let convOwned = false;
 
-    // Load existing conversation if provided
+    // Load existing conversation if provided (مع التحقق من الملكية)
     if (convId) {
       const [conv] = await db
         .select()
@@ -63,49 +76,33 @@ export async function POST(request: Request) {
 
       if (conv && conv.userId === user.userId) {
         messages = (conv.messages as Message[]) || [];
+        convOwned = true;
       }
     }
 
     // Add new user message
     messages.push({ role: "user", content: message });
 
-    const apiKey = process.env.OPENAI_API_KEY;
+    // استدعاء محرك الذكاء الاصطناعي الموحد
     let assistantMessage: string;
 
-    if (!apiKey) {
-      // Demo response
-      assistantMessage = generateDemoResponse(message);
-    } else {
-      const response = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: "gpt-4o-mini",
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            ...messages.map((m) => ({ role: m.role, content: m.content })),
-          ],
-          temperature: 0.7,
-          max_tokens: 2000,
-        }),
+    try {
+      const aiResponse = await completeChat({
+        system: SYSTEM_PROMPT,
+        user: messages.map((m) => `${m.role}: ${m.content}`).join("\n"),
+        maxTokens: 2000,
       });
-
-      if (!response.ok) {
-        assistantMessage = generateDemoResponse(message);
-      } else {
-        const data = await response.json();
-        assistantMessage = data.choices?.[0]?.message?.content || generateDemoResponse(message);
-      }
+      assistantMessage = aiResponse || generateDemoResponse(message);
+    } catch (error) {
+      console.error("Chat AI error:", error);
+      assistantMessage = generateDemoResponse(message);
     }
 
     // Add assistant response
     messages.push({ role: "assistant", content: assistantMessage });
 
-    // Save or update conversation
-    if (convId) {
+    // Save or update conversation (فقط إذا كانت المحادثة مملوكة للمستخدم)
+    if (convId && convOwned) {
       await db
         .update(conversations)
         .set({
@@ -113,7 +110,7 @@ export async function POST(request: Request) {
           updatedAt: new Date(),
         })
         .where(eq(conversations.id, convId));
-    } else {
+    } else if (!convId) {
       const title = message.slice(0, 50) + (message.length > 50 ? "..." : "");
       const [newConv] = await db
         .insert(conversations)

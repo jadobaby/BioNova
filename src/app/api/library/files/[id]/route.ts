@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import { libraryFiles } from "@/db/schema";
 import { getUserFromRequest } from "@/lib/auth";
+import { idParamSchema } from "@/lib/validation";
 import { eq, and } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
@@ -14,12 +15,16 @@ export async function GET(
     const user = getUserFromRequest(request);
     if (!user) return Response.json({ error: "غير مصرح" }, { status: 401 });
 
-    const { id } = await params;
+    const { id: rawId } = await params;
+    const id = idParamSchema.safeParse(rawId);
+    if (!id.success) {
+      return Response.json({ error: "معرف غير صالح" }, { status: 400 });
+    }
 
     const [file] = await db
       .select()
       .from(libraryFiles)
-      .where(eq(libraryFiles.id, id))
+      .where(eq(libraryFiles.id, id.data))
       .limit(1);
 
     if (!file) {
@@ -47,11 +52,15 @@ export async function DELETE(
     const user = getUserFromRequest(request);
     if (!user) return Response.json({ error: "غير مصرح" }, { status: 401 });
 
-    const { id } = await params;
+    const { id: rawId } = await params;
+    const id = idParamSchema.safeParse(rawId);
+    if (!id.success) {
+      return Response.json({ error: "معرف غير صالح" }, { status: 400 });
+    }
 
     await db
       .delete(libraryFiles)
-      .where(and(eq(libraryFiles.id, id), eq(libraryFiles.userId, user.userId)));
+      .where(and(eq(libraryFiles.id, id.data), eq(libraryFiles.userId, user.userId)));
 
     return Response.json({ success: true });
   } catch (error) {

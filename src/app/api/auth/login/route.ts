@@ -1,12 +1,13 @@
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { signToken } from "@/lib/auth";
+import { loginSchema } from "@/lib/validation";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 
 export async function POST(request: Request) {
   try {
-    let body;
+    let body: unknown;
     try {
       body = await request.json();
     } catch {
@@ -15,15 +16,16 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
-    
-    const { email, password } = body;
 
-    if (!email || !password) {
+    const parsed = loginSchema.safeParse(body);
+    if (!parsed.success) {
       return Response.json(
-        { error: "البريد الإلكتروني وكلمة المرور مطلوبان" },
+        { error: parsed.error.issues[0]?.message || "البريد الإلكتروني وكلمة المرور مطلوبان" },
         { status: 400 }
       );
     }
+
+    const { email, password } = parsed.data;
 
     const [user] = await db
       .select()

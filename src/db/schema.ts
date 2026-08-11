@@ -176,7 +176,8 @@ export const knowledgeChunks = pgTable(
   "knowledge_chunks",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    fileId: uuid("file_id").references(() => libraryFiles.id),
+    fileId: uuid("file_id")
+      .references(() => libraryFiles.id, { onDelete: "cascade" }), // حذف الأجزاء عند حذف الملف
     source: text("source").notNull(), // curriculum, textbook, companion, guide, custom
     sourceTitle: text("source_title").notNull(), // اسم المصدر
     levelCode: text("level_code"),

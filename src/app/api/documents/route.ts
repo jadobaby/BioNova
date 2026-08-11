@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import { documents } from "@/db/schema";
 import { getUserFromRequest } from "@/lib/auth";
+import { createDocumentSchema } from "@/lib/validation";
 import { eq, desc, and } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
@@ -40,8 +41,22 @@ export async function POST(request: Request) {
       return Response.json({ error: "غير مصرح" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { title, type, level, unit, content, metadata } = body;
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return Response.json({ error: "بيانات غير صالحة" }, { status: 400 });
+    }
+
+    const parsed = createDocumentSchema.safeParse(body);
+    if (!parsed.success) {
+      return Response.json(
+        { error: parsed.error.issues[0]?.message || "بيانات غير صالحة" },
+        { status: 400 }
+      );
+    }
+
+    const { title, type, level, unit, content, metadata } = parsed.data;
 
     const [doc] = await db
       .insert(documents)
