@@ -36,3 +36,7 @@ Thumbs.db
 # Misc
 *.tsbuildinfo
 next-env.d.ts
+
+# CI workflow kept locally (this session's GitHub token lacks `workflows`
+# permission; push it manually from a full-access token/UI when ready)
+.github/workflows/

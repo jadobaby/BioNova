@@ -97,16 +97,78 @@ export default function AssistantPage() {
         body: JSON.stringify({
           message: content,
           conversationId,
+          stream: true,
         }),
       });
 
-      const data = await res.json();
+      // البث عبر SSE
+      if (res.headers.get("content-type")?.includes("text/event-stream")) {
+        if (!res.body) throw new Error("No stream body");
 
-      if (data.message) {
-        setMessages((prev) => [...prev, { role: "assistant", content: data.message }]);
-        if (data.conversationId) {
-          setConversationId(data.conversationId);
-          loadConversations();
+        // إضافة رسالة مساعد فارغة تبدأ بالامتلاء تدريجيًا
+        setMessages((prev) => [...prev, { role: "assistant", content: "" }]);
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let assistantFull = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const events = buffer.split("\n\n");
+          buffer = events.pop() || "";
+
+          for (const eventBlock of events) {
+            const eventLine = eventBlock.split("\n").find((l) => l.startsWith("event:"));
+            const dataLine = eventBlock.split("\n").find((l) => l.startsWith("data:"));
+            if (!dataLine) continue;
+            const eventName = eventLine?.slice(7).trim() || "";
+            const data = dataLine.slice(5).trim();
+
+            if (eventName === "chunk") {
+              const delta = JSON.parse(data) as string;
+              assistantFull += delta;
+              setMessages((prev) => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (last && last.role === "assistant") {
+                  next[next.length - 1] = { ...last, content: assistantFull };
+                }
+                return next;
+              });
+            } else if (eventName === "done") {
+              const info = JSON.parse(data) as { conversationId: string };
+              if (info.conversationId) {
+                setConversationId(info.conversationId);
+                loadConversations();
+              }
+            }
+          }
+        }
+
+        // إن لم يصل أي محتوى (لا مزود AI) — رسالة بديلة
+        if (!assistantFull.trim()) {
+          setMessages((prev) => {
+            const next = [...prev];
+            const last = next[next.length - 1];
+            if (last && last.role === "assistant") {
+              next[next.length - 1] = { ...last, content: "عذرًا، لم يصل رد من المساعد. تأكد من إعداد مفتاح الذكاء الاصطناعي." };
+            }
+            return next;
+          });
+        }
+      } else {
+        // الوضع العادي (JSON)
+        const data = await res.json();
+        if (data.message) {
+          setMessages((prev) => [...prev, { role: "assistant", content: data.message }]);
+          if (data.conversationId) {
+            setConversationId(data.conversationId);
+            loadConversations();
+          }
         }
       }
     } catch (err) {

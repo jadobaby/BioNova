@@ -2,10 +2,12 @@ import { getUserFromRequest } from "@/lib/auth";
 import { db } from "@/db";
 import { conversations } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { completeChat } from "@/engines/ai";
+import { completeChat, createAIProvider } from "@/engines/ai";
 import { chatSchema } from "@/lib/validation";
+import { z } from "zod";
 
 export const maxDuration = 60;
+export const dynamic = "force-dynamic";
 
 const SYSTEM_PROMPT = `أنت BioNova، مساعد تربوي ذكي متخصص في مساعدة أساتذة علوم الطبيعة والحياة في التعليم الثانوي بالجزائر.
 
@@ -52,7 +54,7 @@ export async function POST(request: Request) {
       return Response.json({ error: "بيانات غير صالحة" }, { status: 400 });
     }
 
-    const parsed = chatSchema.safeParse(body);
+    const parsed = chatSchema.extend({ stream: z.boolean().optional() }).safeParse(body);
     if (!parsed.success) {
       return Response.json(
         { error: parsed.error.issues[0]?.message || "الرسالة مطلوبة" },
@@ -60,7 +62,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { message, conversationId } = parsed.data;
+    const { message, conversationId, stream = false } = parsed.data;
 
     let messages: Message[] = [];
     let convId = conversationId;
@@ -83,7 +85,85 @@ export async function POST(request: Request) {
     // Add new user message
     messages.push({ role: "user", content: message });
 
-    // استدعاء محرك الذكاء الاصطناعي الموحد
+    const provider = createAIProvider();
+
+    // ============ وضع البث (SSE) ============
+    if (stream && provider) {
+      const encoder = new TextEncoder();
+
+      const streamable = new ReadableStream({
+        async start(controller) {
+          const send = (event: string, data: string) => {
+            controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+          };
+
+          let fullText = "";
+          let aborted = false;
+
+          try {
+            await provider.stream({
+              system: SYSTEM_PROMPT,
+              user: messages.map((m) => `${m.role}: ${m.content}`).join("\n"),
+              maxTokens: 2000,
+              onChunk: (delta) => {
+                fullText += delta;
+                send("chunk", delta);
+              },
+            });
+
+            if (!fullText.trim()) {
+              fullText = generateDemoResponse(message);
+              send("chunk", fullText);
+            }
+          } catch (error) {
+            if ((error as Error).name === "AbortError") {
+              aborted = true;
+            } else {
+              console.error("Chat stream error:", error);
+              fullText = generateDemoResponse(message);
+              send("chunk", fullText);
+            }
+          }
+
+          // حفظ المحادثة بعد اكتمال البث
+          if (!aborted) {
+            messages.push({ role: "assistant", content: fullText });
+            let savedId = convId;
+
+            if (convId && convOwned) {
+              await db
+                .update(conversations)
+                .set({ messages: JSON.stringify(messages), updatedAt: new Date() })
+                .where(eq(conversations.id, convId));
+            } else if (!convId) {
+              const title = message.slice(0, 50) + (message.length > 50 ? "..." : "");
+              const [newConv] = await db
+                .insert(conversations)
+                .values({ userId: user.userId, title, messages: JSON.stringify(messages) })
+                .returning();
+              savedId = newConv.id;
+            }
+
+            send("done", JSON.stringify({ conversationId: savedId }));
+          } else {
+            send("aborted", "");
+          }
+
+          controller.close();
+        },
+      });
+
+      return new Response(streamable, {
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+          "X-Accel-Buffering": "no",
+        },
+      });
+    }
+
+    // ============ الوضع العادي (JSON) ============
     let assistantMessage: string;
 
     try {
