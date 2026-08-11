@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { sanitizeHtmlContent } from "@/lib/sanitize";
 
 const faqs = [
   {
@@ -216,7 +217,7 @@ export default function HelpPage() {
                         return (
                           <div key={j} className="flex items-start gap-2 my-0.5 mr-2">
                             <span className="text-emerald-500">●</span>
-                            <span dangerouslySetInnerHTML={{ __html: line.replace("• ", "").replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>") }} />
+                            <span dangerouslySetInnerHTML={{ __html: sanitizeHtmlContent(line.replace("• ", "").replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")) }} />
                           </div>
                         );
                       }

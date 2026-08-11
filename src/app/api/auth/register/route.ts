@@ -16,11 +16,18 @@ export async function POST(request: Request) {
       );
     }
     
-    const { name, email, password, role, level, wilaya } = body;
+    const { name, email, password, level, wilaya } = body;
 
     if (!name || !email || !password) {
       return Response.json(
         { error: "جميع الحقول مطلوبة" },
+        { status: 400 }
+      );
+    }
+
+    if (password.length < 6) {
+      return Response.json(
+        { error: "كلمة المرور يجب أن تكون 6 أحرف على الأقل" },
         { status: 400 }
       );
     }
@@ -46,7 +53,10 @@ export async function POST(request: Request) {
         name,
         email,
         password: hashedPassword,
-        role: role || "teacher",
+        // الأمان: الدور يُفرض دائمًا كأستاذ (teacher) عند التسجيل الذاتي.
+        // لا يمكن لأي مستخدم منح نفسه صلاحيات المشرف. تُمنح صلاحيات admin
+        // فقط عبر سكربت المشرف: npm run make-admin -- <email>
+        role: "teacher",
         level: level || null,
         wilaya: wilaya || null,
       })

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { sanitizeHtmlContent } from "@/lib/sanitize";
 
 interface Message {
   role: "user" | "assistant";
@@ -263,9 +264,11 @@ export default function AssistantPage() {
                                   <span className="text-emerald-500 mt-1">●</span>
                                   <span
                                     dangerouslySetInnerHTML={{
-                                      __html: line
-                                        .replace(/^- /, "")
-                                        .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>"),
+                                      __html: sanitizeHtmlContent(
+                                        line
+                                          .replace(/^- /, "")
+                                          .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+                                      ),
                                     }}
                                   />
                                 </div>
@@ -284,7 +287,9 @@ export default function AssistantPage() {
                                 key={j}
                                 className="my-0.5"
                                 dangerouslySetInnerHTML={{
-                                  __html: line.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>"),
+                                  __html: sanitizeHtmlContent(
+                                    line.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+                                  ),
                                 }}
                               />
                             );

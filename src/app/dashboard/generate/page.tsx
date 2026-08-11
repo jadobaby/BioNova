@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { sanitizeHtmlContent } from "@/lib/sanitize";
 
 const docTypes = [
   { value: "lesson_plan", label: "مذكرة تعليمية", icon: "📝", desc: "مذكرة درس كاملة وفق المقاربة بالكفاءات" },
@@ -363,7 +364,7 @@ export default function GeneratePage() {
                     return (
                       <div key={i} className="flex items-start gap-2 my-1">
                         <span className="text-emerald-500 mt-1">●</span>
-                        <span dangerouslySetInnerHTML={{ __html: line.replace(/^- /, "").replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>") }} />
+                        <span dangerouslySetInnerHTML={{ __html: sanitizeHtmlContent(line.replace(/^- /, "").replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")) }} />
                       </div>
                     );
                   }
@@ -378,7 +379,7 @@ export default function GeneratePage() {
                     return <div key={i} className="h-2" />;
                   }
                   return (
-                    <p key={i} className="my-1" dangerouslySetInnerHTML={{ __html: line.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>") }} />
+                    <p key={i} className="my-1" dangerouslySetInnerHTML={{ __html: sanitizeHtmlContent(line.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")) }} />
                   );
                 })}
               </div>

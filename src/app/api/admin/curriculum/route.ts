@@ -1,15 +1,23 @@
 import { db } from "@/db";
 import { levels, branches, domains, units, lessons } from "@/db/schema";
-import { getUserFromRequest } from "@/lib/auth";
+import { getUserFromRequest, isAdmin } from "@/lib/auth";
 import { eq, asc } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
-// جلب هيكل المنهاج الكامل
+// جلب هيكل المنهاج الكامل (مشرف فقط)
 export async function GET(request: Request) {
   try {
     const user = getUserFromRequest(request);
     if (!user) return Response.json({ error: "غير مصرح" }, { status: 401 });
+
+    const admin = await isAdmin(request);
+    if (!admin) {
+      return Response.json(
+        { error: "صلاحيات المشرف مطلوبة لهذه العملية" },
+        { status: 403 }
+      );
+    }
 
     const url = new URL(request.url);
     const action = url.searchParams.get("action");
