@@ -40,6 +40,7 @@ interface LessonPlan {
   };
   sources: Source[];
   ragInfo: { chunksUsed: number; filesFound: number; hasCurriculum: boolean };
+  validation?: { score: number; passed: boolean; suggestions: string[] } | null;
 }
 
 /* ====================== الصفحة ====================== */
@@ -226,9 +227,43 @@ function Viewer({ plan, onBack }: { plan: LessonPlan; onBack: () => void }) {
     { id: "sources", label: "المصادر", icon: "📎" },
   ];
 
+  // تصدير المذكرة إلى ملف Word (.doc) — يُفتح في Word وLibreOffice
+  function exportToWord() {
+    const content = document.getElementById("lesson-plan-content");
+    if (!content) return;
+
+    const html = `
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { font-family: "Noto Kufi Arabic", "Arial", sans-serif; direction: rtl; padding: 20px; }
+    h1 { color: #059669; }
+    h2 { color: #047857; border-bottom: 1px solid #ccc; padding-bottom: 4px; }
+    table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+    td, th { border: 1px solid #999; padding: 6px; font-size: 13px; }
+    p, li { font-size: 14px; line-height: 1.8; }
+  </style>
+</head>
+<body>
+  ${content.innerHTML}
+</body>
+</html>`;
+
+    const blob = new Blob(["\ufeff" + html], { type: "application/msword" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `مذكرة-${plan.coverPage.lessonTitle || "درس"}.doc`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="max-w-5xl mx-auto space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="no-print flex items-center justify-between">
         <button onClick={onBack} className="text-emerald-600 font-medium flex items-center gap-1">→ مذكرة جديدة</button>
         <div className="flex gap-2">
           {plan.ragInfo && (
@@ -236,18 +271,28 @@ function Viewer({ plan, onBack }: { plan: LessonPlan; onBack: () => void }) {
               📚 {plan.ragInfo.hasCurriculum ? "✅ منهاج" : "❌ منهاج"} | {plan.ragInfo.chunksUsed} أجزاء | {plan.ragInfo.filesFound} ملفات
             </span>
           )}
-          <button onClick={() => window.print()} className="gradient-bio text-white px-5 py-2 rounded-xl font-bold shadow flex items-center gap-1 text-sm">🖨️ طباعة</button>
+          {plan.validation && (
+            <span className={`text-xs px-3 py-1.5 rounded-full border font-bold ${plan.validation.passed ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}
+                  title={plan.validation.suggestions.join("\n")}>
+              🛡️ جودة المذكرة: {plan.validation.score}/10 {plan.validation.passed ? "✅" : "⚠️"}
+            </span>
+          )}
+          <button onClick={exportToWord} className="bg-white text-emerald-700 border border-emerald-300 px-5 py-2 rounded-xl font-bold shadow-sm flex items-center gap-1 text-sm hover:bg-emerald-50">📄 Word</button>
+          <button onClick={() => window.print()} className="gradient-bio text-white px-5 py-2 rounded-xl font-bold shadow flex items-center gap-1 text-sm">🖨️ طباعة / PDF</button>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 overflow-x-auto pb-1">
+      <div className="no-print flex gap-1 overflow-x-auto pb-1">
         {tabs.map(t => (
           <button key={t.id} onClick={() => setTab(t.id)} className={`px-3 py-2 rounded-xl text-xs font-medium whitespace-nowrap flex items-center gap-1 transition ${tab === t.id ? "gradient-bio text-white shadow" : "bg-white text-gray-600 border hover:bg-gray-50"}`}>
             {t.icon} {t.label}
           </button>
         ))}
       </div>
+
+      {/* محتوى المذكرة — يُطبع ويُصدَّر */}
+      <div id="lesson-plan-content" className="print-area">
 
       {/* ===== COVER ===== */}
       {tab === "cover" && (
@@ -464,6 +509,7 @@ function Viewer({ plan, onBack }: { plan: LessonPlan; onBack: () => void }) {
           )}
         </div>
       )}
+      </div>{/* نهاية print-area */}
     </div>
   );
 }

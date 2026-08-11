@@ -47,7 +47,7 @@ export async function retrieveFullContext(
     sources.push({
       element: chunk.title,
       source: chunk.sourceTitle,
-      type: "official",
+      type: "uploaded",
     });
   }
 
